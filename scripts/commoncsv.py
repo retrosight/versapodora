@@ -47,3 +47,12 @@ def writeArrayToCsv(fields, data, filepath):
 def hashDictKeys(d):
     key = ",".join(sorted(d.keys())).encode()
     return hashlib.md5(key).hexdigest()
+
+def remove_first_n_rows(path, n):
+    with open(path, newline='') as f:
+        rows = list(csv.reader(f))
+
+    remaining = rows[n:]
+
+    with open(path, 'w', newline='') as f:
+        csv.writer(f).writerows(remaining)

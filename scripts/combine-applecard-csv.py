@@ -39,6 +39,7 @@ outputfilename = "apple-card-combined.csv"
 # inputPath = "../local/input/applecard/"
 # inputPath = Path.home() / "Documents" / "Finances" / "Spending Analysis" / "~data" / "Nance"
 inputPath = Path.home() / "Documents" / "Finances" / "Spending Analysis" / "~data" / "Apple-Card"
+outputPath = Path.home() / "Documents" / "Finances" / "Spending Analysis" / "~data" / "Apple-Card" / "output"
 
 files = []
 files.clear()
@@ -117,7 +118,7 @@ if failurecount == 0 and len(filesSkipped) == 0:
     logging.critical('Success')
     logging.critical('Entries Processed: ' + str(len(cardDataList)))
     fields = cardDataList[0].keys()
-    outputFilePath = str(inputPath) + "/" +  outputfilename
+    outputFilePath = str(outputPath) + "/" +  outputfilename
     commoncsv.writeArrayToCsv(fields, cardDataList, outputFilePath)
 
 currenttime = str(datetime.datetime.now(datetime.timezone.utc))

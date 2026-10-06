@@ -34,8 +34,8 @@ outputPath = Path.home() / "Documents" / "Finances" / "fierce-waterfall-data" / 
 metadataPath = Path.home() / "Documents" / "Finances" / "fierce-waterfall-data" / "metadata"
 
 bankDataInputFiles = ['9635.csv', '9494.csv', '5202.csv', '4341.csv']
-creditDataInputFiles = ['Chase4525_Activity20260101_20260629_20260629.CSV']
-dataStripeFilename = "Card_Transactions_Report_For_Fierce_Waterfall_PLLC_2026-06-29_174535.csv"
+creditDataInputFiles = ['Chase4525_Activity_20261001.csv']
+dataStripeFilename = "Card_Transactions_Report_For_Fierce_Waterfall_PLLC_2026-10-01_112653.csv"
 
 outputLedger = []
 outputLedger.clear()
@@ -73,7 +73,10 @@ creditdatainput.clear()
 creditdatainput = commoncsv.loadCscvIntoList(str(inputPath) + "/" + creditDataInputFiles[0])
 logging.critical(str(inputPath) + "/" + creditDataInputFiles[0])
 
+rowNumber = 0
+
 for transactionCredit in creditdatainput:
+
     success = False
 
     transactionCredit['Posting Date'] = commondatetime.convertDateToIso8601(transactionCredit['Post Date'])
@@ -86,8 +89,8 @@ for transactionCredit in creditdatainput:
     reference = reference.replace(' ', '')
     reference = reference.replace('-', '')
     reference = reference.replace('.', '')
-    reference = transactionCredit['Posting Date'].replace('-', '') + ' ' + reference    
-    # logging.critical(reference)
+    reference = transactionCredit['Posting Date'].replace('-', '') + "~" + str(rowNumber) + "~" + reference
+    rowNumber += 1
     
     if reference not in transactionIds:
         transactionIds.append(reference)
@@ -225,7 +228,10 @@ for transactionLedger in outputLedger:
         blankCategories = True
         missingCategory = {}
         missingCategory.clear()
+        missingCategory['Account'] = transactionLedger['Account']
+        missingCategory['Transaction ID'] = transactionLedger['Transaction ID']
         missingCategory['Description'] = transactionLedger['Description']
+        missingCategory['Amount'] = transactionLedger['Amount']
         categoriesMissing.append(missingCategory)
     if transactionLedger['Category'] not in categories:
         categories.append(transactionLedger['Category'])
@@ -285,7 +291,7 @@ if blankCategories is False:
     commoncsv.writeArrayToCsv(outputTotalTaxFields, bankingCategoryTaxTotals, str(outputPath) + "/output-ledger-tax-totals.csv")
 else:
     categoriesMissingFields = categoriesMissing[0].keys()
-    commoncsv.writeArrayToCsv(categoriesMissingFields, categoriesMissing, str(outputPath) + "/categoriesMissingFields.csv")
+    commoncsv.writeArrayToCsv(categoriesMissingFields, categoriesMissing, str(outputPath) + "/categoriesMissing.csv")
     logging.critical("**** WARNING! Blank categories -- update data to update the totals. ****")
 
 # Stripe Transactions
