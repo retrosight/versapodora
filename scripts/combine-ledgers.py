@@ -5,11 +5,15 @@ import time
 import sys
 from pathlib import Path
 import re
+import hashlib
+import shutil
+import traceback
 
 import commoncsv
 import commonlogging
 from commonlogging import main
 import commondatetime
+import commonhash
 
 
 localDev = True
@@ -29,141 +33,254 @@ logging.critical(scriptname)
 currenttime = str(datetime.datetime.now(datetime.timezone.utc))
 logging.critical('Start: ' + currenttime)
 
-pathBase = Path.home() / "Documents" / "Finances" / "Spending Analysis" / "2026"
-inputPath = pathBase / "input"
-outputPath = pathBase / "output"
-metadataPath = pathBase / "metadata"
-mappingPath = pathBase / "mapping"
+pathBase = Path.home() / "source" / "data"
 
-files = []
-files.clear()
+dataRoot = commoncsv.loadCscvIntoList(pathBase / "root.csv")
 
-for filename in os.listdir(inputPath):
-    files.append(filename)
+for dataItem in dataRoot:
 
-files.sort()
+    logging.critical("Customer: " + dataItem['customer'])
+    customerPath = pathBase / dataItem['uuid']
 
-outputLedger = []
-outputLedger.clear()
+    inputPath = customerPath / "input"
 
-outputLedgerData = []
-outputLedgerData.clear()
+    files = []
+    files.clear()
 
-fileCorrection = []
-fileCorrection.clear()
-fileCorrection = commoncsv.loadCscvIntoList(str(metadataPath) + "/" + 'fileCorrection.csv')
-fileCorrectionById = {row["hash"]: row for row in fileCorrection}
+    with os.scandir(inputPath) as entries:
+        files = [e.path for e in entries if e.is_file() and e.name != ".DS_Store"]
 
-logging.critical("CSV File Correction -----")
+    files.sort()
 
-for file in files:
+    for file in files:
+        logging.info(file)
 
-    if file == ".DS_Store":
-        continue
-    logging.critical(file)
-    inputFilePath = str(inputPath) + "/" + file
-    inputData = commoncsv.loadCscvIntoList(inputFilePath)
-    hashOfKeys = commoncsv.hashDictKeys(inputData[0])
-    logging.critical(hashOfKeys)
-    matchFileCorrection = fileCorrectionById.get(hashOfKeys)
-    if matchFileCorrection is None:
-        continue
-    else:
-        matchRowsToRemove = int(matchFileCorrection['rowsToRemove'])
-        commoncsv.remove_first_n_rows(inputFilePath, matchRowsToRemove)
+    outputPath = customerPath / "output"
+    shutil.rmtree(outputPath)
+    outputPath.mkdir(parents=True, exist_ok=True)
+    metadataPath = customerPath / "metadata"
+    mappingPath = customerPath / "mapping"
 
-logging.critical("CSV Data Mapping -----")
+    outputLedger = []
+    outputLedger.clear()
 
-for file in files:
+    outputLedgerData = []
+    outputLedgerData.clear()
 
-    if file == ".DS_Store":
-        continue
-    logging.critical(file)
-    inputData = commoncsv.loadCscvIntoList(str(inputPath) + "/" + file)
-    hashOfKeys = commoncsv.hashDictKeys(inputData[0])
-    logging.critical(hashOfKeys)
+    fileCorrection = []
+    fileCorrection.clear()
+    fileCorrection = commoncsv.loadCscvIntoList(str(metadataPath) + "/" + 'fileCorrection.csv')
+    fileCorrectionById = {row["hash"]: row for row in fileCorrection}
 
-    mapping = {}
-    mapping.clear()
-    mapping = commoncsv.loadCscvIntoList(str(mappingPath) + "/" + hashOfKeys + ".csv")
-    # logging.critical(str(mappingPath) + "/" + hashOfKeys + ".csv")
+    regexMaps = []
+    regexMaps.clear()
+    try:
+        regexMaps = commoncsv.loadCscvIntoList(metadataPath / 'regex-map.csv')
+    except Exception as e:
+        logging.critical('Exception handled. Stack trace is as follows:')
+        logging.critical(traceback.print_exc())
 
-    dataRowTemplate = {}
-    dataRowTemplate.clear()
+    transactionMaps = []
+    transactionMaps.clear()
+    try:
+        transactionMaps = commoncsv.loadCscvIntoList(metadataPath / 'transaction-map.csv')
+    except Exception as e:
+            logging.critical('Exception handled. Stack trace is as follows:')
+            logging.critical(traceback.print_exc())
 
-    for mappingRow in mapping:
-        dataRowTemplate[mappingRow['outputField']] = ""
+    transactionIds = []
+    transactionIds.clear()
 
-    for inputDataRow in inputData:
+    transactionIdDupes = []
+    transactionIdDupes.clear()
 
-        dataRow = dataRowTemplate.copy()
+    logging.critical("CSV File Correction")
 
-        for (key, value) in inputDataRow.items():
-            for mappingRow in mapping:
-                if mappingRow['inputField'] == key:
-                    if value != "":
-                        if mappingRow['dateFormat'] != "":
-                            value = commondatetime.convertDateToIso8601WithHint(value, mappingRow['dateFormat'])
-                        if mappingRow['ReverseAmount'] == "True":
-                            value = value.replace(",","")
-                            value = float(value) * -1
-                    elif value == "":
-                        if mappingRow['NullHandling'] == "SetToZero":
-                            value = float(0)
-                    dataRow[mappingRow['outputField']] = value
-        dataRow['dataFile'] = file
-        outputLedgerData.append(dataRow)
+    for file in files:
 
-logging.critical("Description List -----")
+        if file == ".DS_Store":
+            continue
+        inputData = commoncsv.loadCscvIntoList(file)
+        logging.info(file)
+        hashOfKeys = commonhash.hashDictKeys(inputData[0])
+        logging.info(hashOfKeys)
+        matchFileCorrection = fileCorrectionById.get(hashOfKeys)
+        if matchFileCorrection is None:
+            continue
+        else:
+            matchRowsToRemove = int(matchFileCorrection['rowsToRemove'])
+            commoncsv.remove_first_n_rows(file, matchRowsToRemove)
 
-descriptionDupes = []
-descriptionDupes.clear()
+    logging.critical("CSV Data Mapping")
 
-descriptionsList = []
-descriptionsList.clear()
+    for file in files:
 
-for outputLedgerDataRow in outputLedgerData:
+        if file == ".DS_Store":
+            continue
+        logging.info(file)
+        inputData = commoncsv.loadCscvIntoList(file)
+        hashOfKeys = commonhash.hashDictKeys(inputData[0])
+        logging.info(hashOfKeys)
 
-    if outputLedgerDataRow['Description'] not in descriptionDupes:
-        descriptionItem = {}
-        descriptionItem.clear()
-        descriptionItem['Description'] = outputLedgerDataRow['Description']
-        descriptionsList.append(descriptionItem)
-        descriptionDupes.append(outputLedgerDataRow['Description'])
+        mapping = {}
+        mapping.clear()
+        mapping = commoncsv.loadCscvIntoList(str(mappingPath) + "/" + hashOfKeys + ".csv")
 
-descriptionsListFields = descriptionsList[0].keys()
-commoncsv.writeArrayToCsv(descriptionsListFields, descriptionsList, str(outputPath) + "/descriptionsList.csv")
+        dataRowTemplate = {}
+        dataRowTemplate.clear()
 
-logging.critical("Tax Mapping -----")
+        for mappingRow in mapping:
+            dataRowTemplate[mappingRow['outputField']] = ""
 
-taxRates = []
-taxRates.clear()
-taxRates = commoncsv.loadCscvIntoList(str(metadataPath) + "/" + 'state_sales_tax_rates.csv')
-taxRatesById = {row["State"]: row for row in taxRates}
+        for inputDataRow in inputData:
 
-taxInformations = []
-taxInformations.clear()
-taxInformations = commoncsv.loadCscvIntoList(str(metadataPath) + "/" + 'taxInformation.csv')
-taxInformationsById = {row["Description"]: row for row in taxInformations}
+            dataRow = dataRowTemplate.copy()
 
-for outputLedgerDataRow in outputLedgerData:
+            for (key, value) in inputDataRow.items():
+                for mappingRow in mapping:
+                    if mappingRow['inputField'] == key:
+                        if value != "":
+                            if mappingRow['dateFormat'] != "":
+                                value = commondatetime.convertDateToIso8601WithHint(value, mappingRow['dateFormat'])
+                            if mappingRow['ReverseAmount'] == "True":
+                                value = value.replace(",","")
+                                value = float(value) * -1
+                            dataRow[mappingRow['outputField']] = value
+                        elif value == "":
+                            if mappingRow['NullHandling'] == "SetToZero":
+                                value = float(0)
+                                dataRow[mappingRow['outputField']] = value
 
-    matchTaxInformation = taxInformationsById.get(outputLedgerDataRow['Description'])
+            autogeneratedTransactionId = commonhash.hashDictValues(inputDataRow)
+            dataRow['autogeneratedTransactionId'] = autogeneratedTransactionId
 
-    # if matchTaxInformation is None:
-    #     logging.critical(outputLedgerDataRow['Description'])
-    #     continue
-    matchTaxRate = taxRatesById.get(matchTaxInformation['state'])
+            dataRow['dataFile'] = file
 
-    outputLedgerDataRow['State'] = matchTaxRate['State']
-    outputLedgerDataRow['TaxRate'] = matchTaxRate['StateAndLocalRate']
-    if isinstance(outputLedgerDataRow['Amount'], str):
-        outputLedgerDataRow['Amount'] = outputLedgerDataRow['Amount'].replace(",","")
-    cleanAmount = float(outputLedgerDataRow['Amount'])
+            logging.info(autogeneratedTransactionId)
 
-    outputLedgerDataRow['CalculatedTax'] = cleanAmount - (cleanAmount / (1 + float(outputLedgerDataRow['TaxRate'])))
+            if autogeneratedTransactionId not in transactionIds:
+                transactionIds.append(autogeneratedTransactionId)
+            else:
+                logging.critical('Checking - Created reference for Transaction ID is a duplicate: ' + autogeneratedTransactionId)
+                item = {}
+                item.clear
+                item['autogeneratedTransactionId'] = autogeneratedTransactionId
+                # item['rowdata'] = str(inputDataRow)
+                transactionIdDupes.append(item)
 
-outputLedgerDataFields = outputLedgerData[0].keys()
-commoncsv.writeArrayToCsv(outputLedgerDataFields, outputLedgerData, str(outputPath) + "/outputLedgerData.csv")
+            outputLedgerData.append(dataRow)
+
+    dupeAnalysis = []
+    dupeAnalysis.clear()
+
+    if len(transactionIdDupes) > 0:
+        for dupe in transactionIdDupes:
+            for outputLedgerDataRow in outputLedgerData:
+                if outputLedgerDataRow['autogeneratedTransactionId'] == dupe['autogeneratedTransactionId']:
+                    dupeAnalysis.append(outputLedgerDataRow)
+        dupeAnalysisFields = dupeAnalysis[0].keys()
+        commoncsv.writeArrayToCsv(dupeAnalysisFields, dupeAnalysis, str(outputPath) + "/transactionIdDupeAnalysis.csv")
+
+    
+    logging.critical("Description List")
+
+    descriptionDupes = []
+    descriptionDupes.clear()
+
+    descriptionsList = []
+    descriptionsList.clear()
+
+    for outputLedgerDataRow in outputLedgerData:
+
+        if outputLedgerDataRow['Description'] not in descriptionDupes:
+            descriptionItem = {}
+            descriptionItem.clear()
+            descriptionItem['Description'] = outputLedgerDataRow['Description']
+            descriptionsList.append(descriptionItem)
+            descriptionDupes.append(outputLedgerDataRow['Description'])
+
+    descriptionsList = sorted(descriptionsList, key=lambda x: (x['Description']))
+
+    descriptionsListFields = descriptionsList[0].keys()
+    commoncsv.writeArrayToCsv(descriptionsListFields, descriptionsList, str(outputPath) + "/descriptionsList.csv")
+
+    logging.critical("Tax Mapping")
+
+    taxRates = []
+    taxRates.clear()
+    taxRates = commoncsv.loadCscvIntoList(str(metadataPath) + "/" + 'state_sales_tax_rates.csv')
+    taxRatesById = {row["State"]: row for row in taxRates}
+
+    taxInformations = []
+    taxInformations.clear()
+    taxInformations = commoncsv.loadCscvIntoList(str(metadataPath) + "/" + 'taxInformation.csv')
+    taxInformationsById = {row["Description"]: row for row in taxInformations}
+
+    for outputLedgerDataRow in outputLedgerData:
+
+        outputLedgerDataRow['State'] = None
+        outputLedgerDataRow['TaxRate'] = 0
+        outputLedgerDataRow['Expense Category Tax'] = 0
+
+        matchTaxInformation = taxInformationsById.get(outputLedgerDataRow['Description'])
+
+        if matchTaxInformation is None:
+            continue
+        matchTaxRate = taxRatesById.get(matchTaxInformation['state'])
+
+        outputLedgerDataRow['State'] = matchTaxRate['State']
+        outputLedgerDataRow['TaxRate'] = matchTaxRate['StateAndLocalRate']
+        if isinstance(outputLedgerDataRow['Amount'], str):
+            outputLedgerDataRow['Amount'] = outputLedgerDataRow['Amount'].replace(",","")
+        cleanAmount = float(outputLedgerDataRow['Amount'])
+
+        outputLedgerDataRow['Expense Category Tax'] = cleanAmount - (cleanAmount / (1 + float(outputLedgerDataRow['TaxRate'])))
+
+    logging.critical("Category Mapping")
+
+    for outputLedgerDataRow in outputLedgerData:
+        foundRegexMatch = False
+        matchCategoryTypeResult = ''
+        matchCategoryResult = ''
+        matchCategoryTaxResult = ''
+        for regexMap in regexMaps:
+            currentPattern = rf"{regexMap['pattern']}"
+            if regexMap['group'] != '':
+                currentGroup = int(regexMap['group'])
+            else:
+                currentGroup = 0
+            currentGroupResult = regexMap['groupresult']
+            currentUuid = regexMap['uuid']
+            matchPattern = re.match(currentPattern, outputLedgerDataRow['Description'])
+            if matchPattern:
+                # logging.critical(currentGroup)
+                # logging.critical(currentUuid)
+                if currentGroup != 0:
+                    matchGroup = matchPattern.group(currentGroup)
+                    if matchGroup == currentGroupResult:
+                        matchCategoryTypeResult = regexMap['categorytype']
+                        matchCategoryResult = regexMap['category']
+                        matchCategoryTaxResult = regexMap['taxcategory']
+                        foundRegexMatch = True
+                else:
+                    # logging.critical(regexMap['categorytype'])
+                    matchCategoryTypeResult = regexMap['categorytype']
+                    matchCategoryResult = regexMap['category']
+                    matchCategoryTaxResult = regexMap['taxcategory']
+                    foundRegexMatch = True
+        outputLedgerDataRow['Expense Category Type'] = matchCategoryTypeResult
+        outputLedgerDataRow['Expense Category'] = matchCategoryResult
+        outputLedgerDataRow['Expense Category Tax'] = matchCategoryTaxResult
+
+        if outputLedgerDataRow['Expense Category Type'] == '' or outputLedgerDataRow['Expense Category'] == '':
+            for transactionMap in transactionMaps:
+                if transactionMap['Transaction ID'] == outputLedgerDataRow['Transaction ID']:
+                    outputLedgerDataRow['Expense Category Type'] = transactionMap['categorytype']
+                    outputLedgerDataRow['Expense Category'] = transactionMap['category']
+                    outputLedgerDataRow['Expense Category Tax'] = transactionMap['taxcategory']
+                    break
+
+    outputLedgerDataFields = outputLedgerData[0].keys()
+    commoncsv.writeArrayToCsv(outputLedgerDataFields, outputLedgerData, str(outputPath) + "/outputLedgerData.csv")
 
 sys.exit()
