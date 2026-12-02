@@ -2,7 +2,9 @@ import csv
 import logging
 import codecs
 import traceback
-import hashlib
+# import hashlib
+
+import commonfilesystem
 
 
 def loadCscvIntoList(csvPath):
@@ -31,6 +33,8 @@ def loadCscvIntoList(csvPath):
 
 
 def writeArrayToCsv(fields, data, filepath):
+
+    commonfilesystem.checkIfFolderExistsAndCreateIfNo(filepath)
 
     try:
         with open(filepath, mode='w') as csv_file:
